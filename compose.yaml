@@ -1,0 +1,12 @@
+services:
+  dashboard:
+    build: .
+    ports:
+      - "${APP_PORT:-80}:80"
+    environment:
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      BMS_ALLOWED_HOSTS: ${BMS_ALLOWED_HOSTS:-.tunnel.hosxp.net}
+      BMS_CONNECT_TIMEOUT: ${BMS_CONNECT_TIMEOUT:-10}
+      BMS_READ_TIMEOUT: ${BMS_READ_TIMEOUT:-65}
+    restart: unless-stopped
+    init: true

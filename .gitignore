@@ -1,32 +1,32 @@
-# Dependencies
+# Dependencies and generated output
 node_modules/
-
-# Build output
 dist/
 build/
+coverage/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+vendor/
+.phpunit.cache/
 
-# Environment
+# Local environment and credentials
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
 
-# OS
+# Operating system files
 .DS_Store
 Thumbs.db
-
-# Logs
-*.log
-npm-debug.log*
-
-# Test coverage
-coverage/
-
-# Temp
-*.tmp
-.vite/
+Desktop.ini
