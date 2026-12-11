@@ -146,7 +146,7 @@ export async function connectSession(id: string): Promise<Connection> {
   if (!/postgres|mysql|maria/.test(type)) throw new Error('ไม่รองรับชนิดฐานข้อมูลนี้');
   const ttl = Number(data.result?.expired_second ?? 36000);
   if (!Number.isFinite(ttl) || ttl <= 0) throw new SessionError('Session หมดอายุ กรุณาเชื่อมต่อใหม่');
-  return { url: endpoint, token, hospital: String(info.location || info.hospital_code || 'โรงพยาบาล'), dialect: type.includes('postgres') ? 'postgresql' : 'mysql', expires: Date.now() + ttl * 1000 };
+  return { url: endpoint, token, hospital: String(info.location ?? '').trim() || 'ไม่ระบุชื่อโรงพยาบาล', dialect: type.includes('postgres') ? 'postgresql' : 'mysql', expires: Date.now() + ttl * 1000 };
 }
 export function validateDates(start: string, end: string) {
   for (const date of [start, end]) {
