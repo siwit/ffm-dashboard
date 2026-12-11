@@ -6,19 +6,113 @@ export const metrics = [
   ['emergency_los_over_4h', 'อยู่ ER มากกว่า 4 ชั่วโมง', 'รายการ'], ['emergency_avg_los_hours', 'ระยะเวลาเฉลี่ย Emergency', 'ชั่วโมง'],
   ['admit', 'รับไว้รักษาต่อ', 'รายการ'], ['refer', 'ส่งต่อ', 'รายการ'], ['discharge', 'จำหน่ายกลับบ้าน', 'รายการ'],
   ['total_avg_los_hours', 'ระยะเวลาอยู่ ER เฉลี่ยรวม', 'ชั่วโมง'],
+  ['resus_screen', 'Screen ภายใน 4 นาที', 'รายการ'], ['emergency_screen', 'Screen ภายใน 15 นาที', 'รายการ'],
+  ['resus_los_2to4h', 'Resuscitation 121–240 นาที', 'รายการ'], ['emergency_los_2to4h', 'Emergency 121–240 นาที', 'รายการ'],
+  ['resus_admit', 'Resuscitation Admit', 'รายการ'], ['resus_refer', 'Resuscitation Refer', 'รายการ'],
+  ['resus_discharge', 'Resuscitation D/C', 'รายการ'], ['resus_death', 'Resuscitation Death', 'รายการ'],
+  ['emergency_admit', 'Emergency Admit', 'รายการ'], ['emergency_refer', 'Emergency Refer', 'รายการ'],
+  ['emergency_discharge', 'Emergency D/C', 'รายการ'], ['emergency_death', 'Emergency Death', 'รายการ'],
+  ['death', 'Death', 'รายการ'], ['critical_total', 'Resus+Emer ทั้งหมด', 'รายการ'],
 ] as const;
 export type MetricKey = typeof metrics[number][0];
 export type Values = Record<MetricKey, number | null>;
 export interface Connection { url: string; token: string; hospital: string; dialect: 'mysql' | 'postgresql'; expires: number }
 export class SessionError extends Error {}
 
-export function buildSql(dialect: Connection['dialect']) {
+export type Shift = '' | 'night' | 'morning' | 'afternoon';
+export type Filters = { shift?: Shift; erOnly?: boolean };
+export type MonthlyPoint = { month: string; total_er: number; resuscitation: number; emergency: number };
+export type WaitingTimes = { lab_avg_minutes: number | null; xray_avg_minutes: number | null };
+
+function visitConditions(dialect: Connection['dialect'], filters: Filters) {
+  const shifts = { night: ['00:00:00', '08:00:00'], morning: ['08:00:00', '16:00:00'], afternoon: ['16:00:00', '24:00:00'] } as const;
+  const shift = filters.shift ? shifts[filters.shift] : null;
+  const conditions = ['o.vstdate BETWEEN :start_date AND :end_date'];
+  if (shift) conditions.push(`o.vsttime >= '${shift[0]}' AND o.vsttime < '${shift[1]}'`);
+  if (filters.erOnly) conditions.push(`o.main_dep IN (SELECT depcode FROM kskdepartment WHERE department ${dialect === 'postgresql' ? '~' : 'REGEXP'} 'อุบัติเหตุ')`);
+  return conditions.join(' AND ');
+}
+
+function visitSource(dialect: Connection['dialect'], filters: Filters) {
+  const pg = dialect === 'postgresql';
+  const text = (column: string) => `NULLIF(TRIM(CAST(${column} AS ${pg ? 'TEXT' : 'CHAR'})),'')`;
+  const timeSeconds = (column: string) => pg ? `EXTRACT(EPOCH FROM CAST(${text(column)} AS TIME))` : `TIME_TO_SEC(${text(column)})`;
+  const finish = `COALESCE(${text('st.service5')},${text('st.service12')},${text('st.service11')})`;
+  const finishSeconds = pg ? `EXTRACT(EPOCH FROM CAST(${finish} AS TIME))` : `TIME_TO_SEC(${finish})`;
+  return `SELECT er.er_emergency_level_id AS level, ${text('er.er_dch_type')} AS dch, o.vstdate,
+    CASE WHEN death_er.hn IS NOT NULL THEN 1 ELSE 0 END AS death_in_er,
+    ${finishSeconds}-${timeSeconds('st.service3')} AS raw_los,
+    ${timeSeconds('st.service4')}-${timeSeconds('st.service3')} AS raw_screen
+    FROM er_regist er
+    LEFT JOIN service_time st ON st.vn=er.vn
+    INNER JOIN ovst o ON o.vn=er.vn
+    LEFT JOIN (SELECT DISTINCT hn FROM death WHERE death_place=1) death_er ON death_er.hn=o.hn
+    WHERE ${visitConditions(dialect, filters)}`;
+}
+
+export function buildSql(dialect: Connection['dialect'], filters: Filters = {}) {
   const pg = dialect === 'postgresql';
   const count = (condition: string) => `COALESCE(SUM(CASE WHEN ${condition} THEN 1 ELSE 0 END),0)`;
-  const avg = (column: string) => `ROUND(${pg ? `CAST(AVG(${column}) / 3600 AS NUMERIC)` : `AVG(${column}) / 3600`},2)`;
-  const seconds = (end: string) => pg ? `TRUNC(EXTRACT(EPOCH FROM (${end}-enter_er_time)))` : `TIMESTAMPDIFF(SECOND,enter_er_time,${end})`;
-  const expressions = ['COUNT(*)', count('level=1'), count('level=2'), count('level=1 AND d2d<=240'), count('level=1 AND los<=7200'), count('level=1 AND los>14400'), avg('CASE WHEN level=1 THEN los END'), count('level=2 AND los<=7200'), count('level=2 AND los>14400'), avg('CASE WHEN level=2 THEN los END'), count('dch=3'), count('dch=2'), count('dch=1'), avg('los')];
-  return `SELECT ${metrics.map(([key], i) => `${expressions[i]} AS ${key}`).join(', ')} FROM (SELECT er_emergency_level_id AS level, er_dch_type AS dch, ${seconds('finish_time')} AS los, ${seconds('doctor_tx_time')} AS d2d FROM er_regist WHERE vstdate BETWEEN :start_date AND :end_date) t`;
+  const avg = (column: string) => `ROUND(${pg ? `CAST(AVG(${column}) / 3600 AS NUMERIC)` : `AVG(${column}) / 3600`},6)`;
+  const dc = "(dch IN ('1','5') OR dch IS NULL)";
+  const over4 = '(los>14400 OR los IS NULL)';
+  const expressions: Record<MetricKey, string> = {
+    total_er: 'COUNT(*)', resuscitation: count('level=1'), emergency: count('level=2'),
+    // Retained alias for compatibility; the UI uses the explicit screening metric.
+    resus_treatment_within_4min: count('level=1 AND screen BETWEEN 0 AND 240'),
+    resus_screen: count('level=1 AND screen BETWEEN 0 AND 240'), emergency_screen: count('level=2 AND screen BETWEEN 0 AND 900'),
+    resus_los_within_2h: count('level=1 AND los BETWEEN 0 AND 7200'), emergency_los_within_2h: count('level=2 AND los BETWEEN 0 AND 7200'),
+    resus_los_2to4h: count('level=1 AND los>7200 AND los<=14400'), emergency_los_2to4h: count('level=2 AND los>7200 AND los<=14400'),
+    resus_los_over_4h: count(`level=1 AND ${over4}`), emergency_los_over_4h: count(`level=2 AND ${over4}`),
+    resus_avg_los_hours: avg('CASE WHEN level=1 THEN los END'), emergency_avg_los_hours: avg('CASE WHEN level=2 THEN los END'),
+    total_avg_los_hours: avg('CASE WHEN level IN (1,2) THEN los END'),
+    admit: count("level IN (1,2) AND dch='3'"), refer: count("level IN (1,2) AND dch='2'"), discharge: count(`level IN (1,2) AND ${dc}`), death: count("level IN (1,2) AND dch='4' AND death_in_er=1"),
+    critical_total: count('level IN (1,2)'),
+    resus_admit: count("level=1 AND dch='3'"), resus_refer: count("level=1 AND dch='2'"), resus_discharge: count(`level=1 AND ${dc}`), resus_death: count("level=1 AND dch='4' AND death_in_er=1"),
+    emergency_admit: count("level=2 AND dch='3'"), emergency_refer: count("level=2 AND dch='2'"), emergency_discharge: count(`level=2 AND ${dc}`), emergency_death: count("level=2 AND dch='4' AND death_in_er=1"),
+  };
+  return `SELECT ${metrics.map(([key]) => `${expressions[key]} AS ${key}`).join(', ')}
+    FROM (SELECT level, dch, death_in_er, FLOOR((CASE WHEN raw_los<0 THEN raw_los+86400 ELSE raw_los END)/60)*60 AS los,
+    CASE WHEN raw_screen<0 THEN raw_screen+86400 ELSE raw_screen END AS screen
+    FROM (${visitSource(dialect, filters)}) raw_visits) t`;
+}
+
+export function buildMonthlySql(dialect: Connection['dialect'], filters: Filters = {}) {
+  const month = dialect === 'postgresql' ? "TO_CHAR(o.vstdate,'YYYY-MM')" : "DATE_FORMAT(o.vstdate,'%Y-%m')";
+  // Monthly counts do not join service_time, so time records cannot multiply visits.
+  return `SELECT ${month} AS month, COUNT(*) AS total_er,
+    COALESCE(SUM(CASE WHEN er.er_emergency_level_id=1 THEN 1 ELSE 0 END),0) AS resuscitation,
+    COALESCE(SUM(CASE WHEN er.er_emergency_level_id=2 THEN 1 ELSE 0 END),0) AS emergency
+    FROM er_regist er INNER JOIN ovst o ON o.vn=er.vn WHERE ${visitConditions(dialect, filters)}
+    GROUP BY ${month} ORDER BY month`;
+}
+
+export function buildWaitingSql(dialect: Connection['dialect'], filters: Filters = {}) {
+  const pg = dialect === 'postgresql';
+  const text = (column: string) => `NULLIF(TRIM(CAST(${column} AS ${pg ? 'TEXT' : 'CHAR'})),'')`;
+  // Seconds since midnight also handles 24:00:00 as midnight on the following day.
+  const datetime = (date: string, time: string) => pg
+    ? `(CAST(${text(date)} AS DATE) + EXTRACT(EPOCH FROM CAST(${text(time)} AS TIME))*INTERVAL '1 second')`
+    : `DATE_ADD(CAST(${text(date)} AS DATETIME), INTERVAL TIME_TO_SEC(${text(time)}) SECOND)`;
+  const minutes = (from: string, to: string) => pg ? `TRUNC(EXTRACT(EPOCH FROM (${to}-${from}))/60)` : `TIMESTAMPDIFF(MINUTE,${from},${to})`;
+  const eligible = (alias: string) => `EXISTS (SELECT 1 FROM er_regist er INNER JOIN ovst o ON o.vn=er.vn WHERE er.vn=${alias}.vn AND er.er_emergency_level_id IN (1,2) AND ${visitConditions(dialect, filters)})`;
+  const lab = minutes('lab.order_time', 'lab.report_time');
+  const xray = minutes('xr.order_time', 'xr.exam_time');
+  const average = (value: string, from: string, to: string, maxSeconds?: number) => {
+    const seconds = pg ? `EXTRACT(EPOCH FROM (${to}-${from}))` : `TIMESTAMPDIFF(SECOND,${from},${to})`;
+    const limit = maxSeconds == null ? '' : ` AND ${seconds}<=${maxSeconds}`;
+    return `ROUND(${pg ? 'CAST(' : ''}AVG(CASE WHEN ${to}>=${from}${limit} THEN ${value} END)${pg ? ' AS NUMERIC)' : ''},1)`;
+  };
+  return `SELECT ${average(lab, 'lab.order_time', 'lab.report_time', 10800)} AS lab_avg_minutes,
+    ${average(xray, 'xr.order_time', 'xr.exam_time')} AS xray_avg_minutes
+    FROM (SELECT DISTINCT er.vn FROM er_regist er INNER JOIN ovst o ON o.vn=er.vn
+      WHERE er.er_emergency_level_id IN (1,2) AND ${visitConditions(dialect, filters)}) visits
+    LEFT JOIN (SELECT l.vn, MIN(${datetime('l.order_date', 'l.order_time')}) AS order_time,
+      MAX(${datetime('l.report_date', 'l.report_time')}) AS report_time
+      FROM lab_head l WHERE ${eligible('l')} GROUP BY l.vn) lab ON lab.vn=visits.vn
+    LEFT JOIN (SELECT x.vn, MIN(COALESCE(CAST(${text('x.order_datetime')} AS ${pg ? 'TIMESTAMP' : 'DATETIME'}),${datetime('x.request_date', 'x.request_time')})) AS order_time,
+      MIN(${datetime('x.examined_date', 'x.examined_time')}) AS exam_time
+      FROM xray_report x WHERE ${eligible('x')} GROUP BY x.vn) xr ON xr.vn=visits.vn`;
 }
 
 async function request(url: string, init?: RequestInit) {
@@ -71,10 +165,40 @@ export function parseValues(row: Record<string, unknown>): Values {
     return [key, Number(raw)];
   })) as Values;
 }
-export async function loadDashboard(connection: Connection, start: string, end: string): Promise<Values> {
+export async function loadDashboard(connection: Connection, start: string, end: string, filters: Filters = {}): Promise<Values> {
   validateDates(start, end);
   if (connection.expires <= Date.now()) throw new SessionError('Session หมดอายุ กรุณาเชื่อมต่อใหม่');
-  const result = await sql(connection, buildSql(connection.dialect), { start_date: { value: start, value_type: 'string' }, end_date: { value: end, value_type: 'string' } });
+  const result = await sql(connection, buildSql(connection.dialect, filters), { start_date: { value: start, value_type: 'date' }, end_date: { value: end, value_type: 'date' } });
   if (!Array.isArray(result.data) || result.data.length !== 1 || !result.data[0] || typeof result.data[0] !== 'object') throw new Error('BMS ส่งข้อมูลสรุปไม่ครบถ้วน');
   return parseValues(result.data[0]);
+}
+
+export async function loadMonthly(connection: Connection, start: string, end: string, filters: Filters = {}): Promise<MonthlyPoint[]> {
+  validateDates(start, end);
+  if (connection.expires <= Date.now()) throw new SessionError('Session หมดอายุ กรุณาเชื่อมต่อใหม่');
+  const result = await sql(connection, buildMonthlySql(connection.dialect, filters), { start_date: { value: start, value_type: 'date' }, end_date: { value: end, value_type: 'date' } });
+  if (!Array.isArray(result.data)) throw new Error('BMS ส่งข้อมูลกราฟไม่ถูกต้อง');
+  return result.data.map((row: Record<string, unknown>) => {
+    if (typeof row.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)) throw new Error('เดือนของข้อมูลกราฟไม่ถูกต้อง');
+    const counts = ['total_er', 'resuscitation', 'emergency'].map(key => {
+      const raw = row[key];
+      if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '' || !Number.isSafeInteger(Number(raw)) || Number(raw) < 0) throw new Error('จำนวนผู้ป่วยในกราฟไม่ถูกต้อง');
+      return Number(raw);
+    });
+    return { month: row.month, total_er: counts[0], resuscitation: counts[1], emergency: counts[2] };
+  });
+}
+
+export async function loadWaiting(connection: Connection, start: string, end: string, filters: Filters = {}): Promise<WaitingTimes> {
+  validateDates(start, end);
+  if (connection.expires <= Date.now()) throw new SessionError('Session หมดอายุ กรุณาเชื่อมต่อใหม่');
+  const result = await sql(connection, buildWaitingSql(connection.dialect, filters), { start_date: { value: start, value_type: 'date' }, end_date: { value: end, value_type: 'date' } });
+  if (!Array.isArray(result.data) || result.data.length !== 1) throw new Error('BMS ส่งข้อมูลเวลารอไม่ถูกต้อง');
+  const values = ['lab_avg_minutes', 'xray_avg_minutes'].map(key => {
+    const raw = result.data[0]?.[key];
+    if (raw === null) return null;
+    if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '' || !Number.isFinite(Number(raw)) || Number(raw) < 0) throw new Error('BMS ส่งข้อมูลเวลารอไม่ถูกต้อง');
+    return Number(raw);
+  });
+  return { lab_avg_minutes: values[0], xray_avg_minutes: values[1] };
 }
