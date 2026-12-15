@@ -1,0 +1,7 @@
+Generated using the built-in image_gen tool. Reference: output/banner/ffm-dashboard-cover-1200x675.png. Final PNG mechanically resized to 256x256.
+
+Use case: logo-brand.
+Asset type: raster app icon for FFM Dashboard, square 1:1, optimized to be exported at 256x256.
+Reference image: the supplied FFM Dashboard cover is a style and brand-color reference only, NOT an edit target. Create a new square icon, do not reproduce the cover layout.
+Design: a beautifully clear and minimal premium medical analytics app icon. Warm ivory cream background #FFFDF7, bold deep-red italic uppercase exact text "FFM" centered across the upper half, beneath it a large simple navy outlined heart with a red ECG heartbeat line flowing through it. A small navy clock motif integrated elegantly at the bottom-right of the heart conveys fast emergency care. Subtle soft dimensionality inspired by the reference but with crisp strong shapes, very restrained shadows, polished almost-flat 3D/vector-like illustration.
+Composition: icon artwork fills the square with balanced 8 percent safe padding. Huge readable FFM letters, no other words or numbers, no small details. Clear silhouette at thumbnail size. Full opaque cream square canvas, softly rounded inset tile shape is acceptable but no external device mockup. No hospital logo, no hospital name, no Red Cross emblem, no people, no photographs, no watermark. Use only cream, deep navy and rich red with subtle warm highlights. Deliver one clean production-ready square icon.

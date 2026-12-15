@@ -1,0 +1,9 @@
+Generated using the built-in image_gen tool. Final exports mechanically resized to 1200x675 and encoded as PNG/JPEG.
+
+Use case: ads-marketing.
+Asset type: finished 16:9 cover banner for the FFM Dashboard emergency care analytics application.
+Generate one polished, professional landscape banner, ideally exactly 1200 x 675 pixels. A reusable design for multiple Thai hospitals, with NO specific hospital name, NO hospital logo, NO building photograph, NO people, NO watermark.
+Backdrop: warm ivory cream #FFFDF7, subtle soft warm-white light and minimal navy/red healthcare data accents. Spacious, crisp, calm, understated premium design.
+Main typography on the left half with generous margins: exact text "FFM Dashboard", FFM bold italic deep red and Dashboard bold navy. Beneath it an elegant thin red ECG heartbeat line. Subheading exact Thai text "ติดตามคุณภาพการดูแลผู้ป่วยฉุกเฉิน". Smaller English subtitle exact text "ER • Fast Four Minute". Clean typography, correctly spelled text, no extra slogans.
+Right half: tasteful semi-isometric floating dashboard illustration with ivory-white cards, a red Resuscitation category card, an amber Emergency category card, two clean red and orange line-chart curves, and a small multicolor donut chart. Use simple healthcare outline icons (heartbeat, clock, clipboard), NOT a Red Cross emblem. Cards are illustrative, no fake statistics, no patient identifiers, no tiny illegible text. Only category card text "Resuscitation" and "Emergency".
+Composition must feel like a well-designed software product cover rather than a screenshot, with well-balanced whitespace, readable main title at small thumbnail scale, subtle depth and very soft shadows. Keep all essential typography well within 65px safe margins. Finished edge-to-edge landscape image, no external frame or mockup.
