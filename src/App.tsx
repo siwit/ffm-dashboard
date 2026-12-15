@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ClipboardCheck, Clock3, ContactRound, RefreshCw, UsersRound, ChartPie, LogOut } from 'lucide-react';
 import { connectSession, loadDashboard, loadMonthly, loadWaiting, SessionError, type Connection, type MetricKey, type Values, type Shift, type MonthlyPoint, type WaitingTimes } from './dashboard';
-import logo from './assets/logo.png';
 import title from './assets/header title.png';
 import resuscitation from './assets/resuscitation.png';
 import emergency from './assets/emergency.png';
@@ -93,7 +92,7 @@ export default function App() {
   let cumulative = 0;
   const segments = outcomes.map(([,key,color]) => { const from = cumulative; cumulative += chartTotal ? (data?.[key] ?? 0) / chartTotal * 100 : 0; return `${color} ${from}% ${cumulative}%`; });
   return <main className="dashboard">
-    <header className="dashboard-header"><div className="hospital-brand"><img src={logo} alt="ตราโรงพยาบาล"/><div><strong>{hospitalName}</strong></div></div><img className="dashboard-title" src={title} alt="FFM Dashboard สรุปผลการดูแลผู้ป่วยวิกฤตฉุกเฉิน"/>
+    <header className="dashboard-header"><div className="hospital-brand"><div><strong>{hospitalName}</strong></div></div><img className="dashboard-title" src={title} alt="FFM Dashboard สรุปผลการดูแลผู้ป่วยวิกฤตฉุกเฉิน"/>
       <form ref={filterForm} className="filters" onSubmit={refresh}><div className="date-filters"><ThaiDatePicker label="ช่วง" value={start} onChange={setStart} disabled={busy}/><ThaiDatePicker label="ถึง" value={end} onChange={setEnd} onCommit={date => { void search(start, date); }} min={start} disabled={busy}/></div><div className="shift-filters"><label>เวร<select aria-label="เวร" value={shift} onChange={event => setShift(event.target.value as Shift)} disabled={busy}><option value="">ทุกเวร</option><option value="night">ดึก</option><option value="morning">เช้า</option><option value="afternoon">บ่าย</option></select></label><label className="er-filter"><input type="checkbox" checked={erOnly} onChange={event => setErOnly(event.target.checked)} disabled={busy}/>เฉพาะ ER</label><button className="refresh-button" aria-label="โหลดข้อมูล" title="โหลดข้อมูล" disabled={!connection || busy}><RefreshCw size={18} className={busy ? 'spin' : ''}/></button></div></form>
     </header>
     <div className="session-toolbar">{connection ? <><span className="connected-dot"/><span>เชื่อมต่อ BMS แล้ว</span><button onClick={disconnect}><LogOut size={14}/>ออกจากระบบ</button></> : <form onSubmit={e => { e.preventDefault(); void connect(sessionId); }}><label htmlFor="session">BMS Session</label><input id="session" type="password" value={sessionId} onChange={e => setSessionId(e.target.value)} placeholder="กรอกรหัส Session" required autoComplete="off" maxLength={128} disabled={busy}/><button disabled={busy}>{busy ? 'กำลังเชื่อมต่อ…' : 'เชื่อมต่อ'}</button></form>}<span className="er-total-summary" aria-live="polite" aria-busy={busy}>จำนวนผู้ป่วย ER ทุกประเภท = <strong>{number('total_er')}</strong> ราย</span></div>
