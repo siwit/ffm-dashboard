@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildMonthlySql, buildSql, buildWaitingSql, loadWaiting, type Connection, type Filters } from '../src/dashboard';
+import { buildMonthlySql, buildSql, buildDeathSql, buildWaitingSql, loadWaiting, type Connection, type Filters } from '../src/dashboard';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -16,7 +16,7 @@ function fixture() {
     CREATE TABLE ovst(vn TEXT,vstdate TEXT,vsttime TEXT,main_dep TEXT,hn TEXT);
     CREATE TABLE service_time(vn TEXT,service3 TEXT,service4 TEXT,service5 TEXT,service12 TEXT,service11 TEXT);
     CREATE TABLE kskdepartment(depcode TEXT,department TEXT);
-    CREATE TABLE death(hn TEXT,death_place INTEGER);`);
+    CREATE TABLE death(hn TEXT,death_place TEXT,death_date TEXT);`);
   db.prepare('INSERT INTO kskdepartment VALUES (?,?)').run('ER', 'อุบัติเหตุฉุกเฉิน');
   db.prepare('INSERT INTO kskdepartment VALUES (?,?)').run('OPD', 'ทั่วไป');
   function add(vn: string, level: number, dch: string | null, times: (string | null)[], visitTime = '08:00:00', date = '2026-10-01', dep = 'ER') {
@@ -32,12 +32,31 @@ function fixture() {
   add('f', 2, '', ['23:00:00', '23:15:00', '24:00:00', null, null]); // 60 min
   add('g', 3, '3', [null, null, null, null, null], '07:59:59', '2026-10-01', 'OPD');
   add('h', 2, '1', ['08:00:00', '08:10:00', '10:00:59', null, null], '08:00:00', '2026-11-01'); // outside date range
-  db.prepare('INSERT INTO death VALUES (?,?)').run('hn-d', 1);
-  const query = (filters: Filters = {}) => db.prepare(buildSql('mysql', filters)).get({ start_date: '2026-10-01', end_date: '2026-10-31' })!;
+  db.prepare('INSERT INTO death VALUES (?,?,?)').run('hn-d', '1', '2026-10-01');
+  const query = (filters: Filters = {}) => {
+    const params = { start_date: '2026-10-01', end_date: '2026-10-31' };
+    return { ...db.prepare(buildSql('mysql', filters)).get(params)!, ...db.prepare(buildDeathSql('mysql', filters)).get(params)! };
+  };
   return { db, query };
 }
 
 describe('dashboard SQL counting with synthetic visits', () => {
+  it('does not attribute a death on another date to historical visits with the same HN', () => {
+    const { db, query } = fixture();
+    try {
+      db.exec("UPDATE death SET death_date='2026-11-01'");
+      expect(query().death).toBe(0);
+      expect(query().total_er).toBe(7);
+    } finally { db.close(); }
+  });
+  it('leaves ambiguous same-day death visits unconfirmed instead of counting one death twice', () => {
+    const { db, query } = fixture();
+    try {
+      db.exec("UPDATE ovst SET hn='hn-d' WHERE vn='a'; UPDATE er_regist SET er_dch_type='4' WHERE vn='a'");
+      expect(query().death).toBe(0);
+      expect(query().total_er).toBe(7);
+    } finally { db.close(); }
+  });
   it.each([
     [[], 0],
     [[2], 0],
@@ -48,8 +67,8 @@ describe('dashboard SQL counting with synthetic visits', () => {
     const { db, query } = fixture();
     try {
       db.exec('DELETE FROM death');
-      for (const place of places) db.prepare('INSERT INTO death VALUES (?,?)').run('hn-d', place);
-      db.prepare('INSERT INTO death VALUES (?,?)').run('unrelated-hn', 1);
+      for (const place of places) db.prepare('INSERT INTO death VALUES (?,?,?)').run('hn-d', place == null ? null : String(place), '2026-10-01');
+      db.prepare('INSERT INTO death VALUES (?,?,?)').run('unrelated-hn', '1', '2026-10-01');
       const row = query();
       expect(row.emergency_death).toBe(expected);
       expect(row.death).toBe(expected);
@@ -62,9 +81,9 @@ describe('dashboard SQL counting with synthetic visits', () => {
     const { db, query } = fixture();
     try {
       db.exec("UPDATE er_regist SET er_dch_type='4' WHERE vn='a'");
-      db.prepare('INSERT INTO death VALUES (?,?)').run('hn-a', 1);
+      db.prepare('INSERT INTO death VALUES (?,?,?)').run('hn-a', '1', '2026-10-01');
       // A matching HN alone must not classify an Admit visit as Death.
-      db.prepare('INSERT INTO death VALUES (?,?)').run('hn-g', 1);
+      db.prepare('INSERT INTO death VALUES (?,?,?)').run('hn-g', '1', '2026-10-01');
       const row = query();
       expect(row.resus_death).toBe(1);
       expect(row.emergency_death).toBe(1);
@@ -198,7 +217,7 @@ describe('waiting LAB / X-ray queries', () => {
     expect(query).toContain('lab.report_time>=lab.order_time');
     expect(query).toContain('<=10800');
     expect(query).toContain('xr.exam_time>=xr.order_time');
-    expect(query).toContain('er.er_emergency_level_id IN (1,2)');
+    expect(query).toContain("IN ('1','2')");
     expect(query).not.toContain('<=60');
     expect(query).not.toContain('opdconfig');
   });

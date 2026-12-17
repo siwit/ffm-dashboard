@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ClipboardCheck, Clock3, ContactRound, RefreshCw, UsersRound, ChartPie, LogOut } from 'lucide-react';
-import { connectSession, loadDashboard, loadMonthly, loadWaiting, SessionError, type Connection, type MetricKey, type Values, type Shift, type MonthlyPoint, type WaitingTimes } from './dashboard';
+import { ClipboardCheck, Clock3, ContactRound, RefreshCw, UsersRound, ChartPie, LogOut, Printer } from 'lucide-react';
+import { connectSession, validateDates, SessionError, type Connection, type MetricKey, type Values, type Shift, type WaitingTimes } from './dashboard';
+import { emptySections, loadSections, type SearchRange } from './dashboardLoading';
+import { formatThaiDate } from './thaiDate';
 import title from './assets/header title.png';
 import resuscitation from './assets/resuscitation.png';
 import emergency from './assets/emergency.png';
@@ -8,8 +10,12 @@ import ThaiDatePicker from './ThaiDatePicker';
 import MonthlyChart from './MonthlyChart';
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const initialStart = `${today.slice(0, 7)}-01`;
-type Snapshot = { values: Values; monthly: MonthlyPoint[]; waiting: WaitingTimes; start: string; end: string; updated: Date };
 function ValueBox({ children, large = false }: { children?: React.ReactNode; large?: boolean }) { return <span className={`value-box ${large ? 'large' : ''}`}>{children ?? '—'}</span>; }
+function SectionNotice({ state, label }: { state: { loading: boolean; error: Error | null }; label: string }) {
+  if (state.loading) return <p className="section-notice" role="status">{label}: กำลังโหลด…</p>;
+  if (state.error) return <div className="section-notice section-error" role="alert"><strong>{label}: โหลดไม่สำเร็จ</strong><p>{state.error.message}</p><small>ส่วนอื่นที่โหลดสำเร็จยังแสดงได้ กรุณากดค้นหาเพื่อลองใหม่</small></div>;
+  return null;
+}
 export default function App() {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [sessionId, setSessionId] = useState('');
@@ -17,30 +23,42 @@ export default function App() {
   const [end, setEnd] = useState(today);
   const [shift, setShift] = useState<Shift>('');
   const [erOnly, setErOnly] = useState(false);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [sections, setSections] = useState(() => emptySections());
+  const [range, setRange] = useState<SearchRange | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const generation = useRef(0);
   const started = useRef(false);
   const filterForm = useRef<HTMLFormElement>(null);
-  const data = snapshot?.values;
+  const data: Partial<Values> = { ...sections.summary.data, ...sections.deaths.data };
+  const hasSummary = sections.summary.data !== null;
   const hospitalName = connection?.hospital ?? 'รอเชื่อมต่อโรงพยาบาล';
   const number = (key: MetricKey) => data?.[key] == null ? '—' : new Intl.NumberFormat('th-TH', { maximumFractionDigits: key.endsWith('hours') ? 2 : 0 }).format(data[key]!);
   const percent = (part: MetricKey, total: MetricKey) => data && data[part] != null && data[total] != null && data[total]! > 0 ? Math.round(data[part]! / data[total]! * 100) : null;
 
   function failed(reason: unknown) {
-    if (reason instanceof SessionError) { setConnection(null); setSnapshot(null); }
+    if (reason instanceof SessionError) { generation.current++; setConnection(null); setSections(emptySections()); setRange(null); setBusy(false); }
     setError(reason instanceof Error ? reason.message : 'ไม่สามารถโหลดข้อมูลได้');
+  }
+  async function fetchSections(next: Connection, request: SearchRange, current: number) {
+    validateDates(request.start, request.end);
+    setRange(request);
+    // Clear old results so a new date/filter selection cannot mix reporting periods.
+    setSections(emptySections(true));
+    await loadSections(next, request, (key, state) => {
+      if (current !== generation.current) return;
+      if (state.error instanceof SessionError) { failed(state.error); return; }
+      setSections(previous => ({ ...previous, [key]: state }));
+    });
   }
   async function connect(id: string) {
     const current = ++generation.current;
-    setBusy(true); setError(''); setSnapshot(null); setConnection(null); setSessionId('');
+    setBusy(true); setError(''); setSections(emptySections()); setRange(null); setConnection(null); setSessionId('');
     try {
       const next = await connectSession(id.trim());
       if (current !== generation.current) return;
       setConnection(next);
-      const [values, monthly, waiting] = await Promise.all([loadDashboard(next, start, end, { shift, erOnly }), loadMonthly(next, start, end, { shift, erOnly }), loadWaiting(next, start, end, { shift, erOnly })]);
-      if (current === generation.current) setSnapshot({ values, monthly, waiting, start, end, updated: new Date() });
+      await fetchSections(next, { start, end, filters: { shift, erOnly } }, current);
     } catch (reason) { if (current === generation.current) failed(reason); }
     finally { if (current === generation.current) setBusy(false); }
   }
@@ -61,13 +79,13 @@ export default function App() {
     if (!connection || busy || !filterForm.current?.reportValidity()) return;
     const current = ++generation.current;
     setBusy(true); setError('');
-    try { const [values, monthly, waiting] = await Promise.all([loadDashboard(connection, rangeStart, rangeEnd, { shift, erOnly }), loadMonthly(connection, rangeStart, rangeEnd, { shift, erOnly }), loadWaiting(connection, rangeStart, rangeEnd, { shift, erOnly })]); if (current === generation.current) setSnapshot({ values, monthly, waiting, start: rangeStart, end: rangeEnd, updated: new Date() }); }
+    try { await fetchSections(connection, { start: rangeStart, end: rangeEnd, filters: { shift, erOnly } }, current); }
     catch (reason) { if (current === generation.current) failed(reason); }
     finally { if (current === generation.current) setBusy(false); }
   }
-  function disconnect() { generation.current++; setConnection(null); setSnapshot(null); setSessionId(''); setBusy(false); setError(''); }
+  function disconnect() { generation.current++; setConnection(null); setSections(emptySections()); setRange(null); setSessionId(''); setBusy(false); setError(''); }
   const minutes = (key: MetricKey) => data?.[key] == null ? '—' : new Intl.NumberFormat('th-TH', { maximumFractionDigits: 1 }).format(data[key]! * 60);
-  const waitingNumber = (key: keyof WaitingTimes) => snapshot?.waiting[key] == null ? '—' : snapshot.waiting[key]!.toLocaleString('th-TH', { maximumFractionDigits: 1 });
+  const waitingNumber = (key: keyof WaitingTimes) => sections.waiting.data?.[key] == null ? '—' : sections.waiting.data[key]!.toLocaleString('th-TH', { maximumFractionDigits: 1 });
   const group = (kind: 'resus' | 'emergency') => {
     const isResus = kind === 'resus';
     const total: MetricKey = isResus ? 'resuscitation' : 'emergency';
@@ -95,12 +113,16 @@ export default function App() {
     <header className="dashboard-header"><div className="hospital-brand"><div><strong>{hospitalName}</strong></div></div><img className="dashboard-title" src={title} alt="FFM Dashboard สรุปผลการดูแลผู้ป่วยวิกฤตฉุกเฉิน"/>
       <form ref={filterForm} className="filters" onSubmit={refresh}><div className="date-filters"><ThaiDatePicker label="ช่วง" value={start} onChange={setStart} disabled={busy}/><ThaiDatePicker label="ถึง" value={end} onChange={setEnd} onCommit={date => { void search(start, date); }} min={start} disabled={busy}/></div><div className="shift-filters"><label>เวร<select aria-label="เวร" value={shift} onChange={event => setShift(event.target.value as Shift)} disabled={busy}><option value="">ทุกเวร</option><option value="night">ดึก</option><option value="morning">เช้า</option><option value="afternoon">บ่าย</option></select></label><label className="er-filter"><input type="checkbox" checked={erOnly} onChange={event => setErOnly(event.target.checked)} disabled={busy}/>เฉพาะ ER</label><button className="refresh-button" aria-label="โหลดข้อมูล" title="โหลดข้อมูล" disabled={!connection || busy}><RefreshCw size={18} className={busy ? 'spin' : ''}/></button></div></form>
     </header>
-    <div className="session-toolbar">{connection ? <><span className="connected-dot"/><span>เชื่อมต่อ BMS แล้ว</span><button onClick={disconnect}><LogOut size={14}/>ออกจากระบบ</button></> : <form onSubmit={e => { e.preventDefault(); void connect(sessionId); }}><label htmlFor="session">BMS Session</label><input id="session" type="password" value={sessionId} onChange={e => setSessionId(e.target.value)} placeholder="กรอกรหัส Session" required autoComplete="off" maxLength={128} disabled={busy}/><button disabled={busy}>{busy ? 'กำลังเชื่อมต่อ…' : 'เชื่อมต่อ'}</button></form>}<span className="er-total-summary" aria-live="polite" aria-busy={busy}>จำนวนผู้ป่วย ER ทุกประเภท = <strong>{number('total_er')}</strong> ราย</span></div>
-    {error && <div className="error-banner" role="alert">{error}{snapshot && ' · แสดงข้อมูลที่โหลดสำเร็จครั้งก่อน'}</div>}
-    <div className="care-grid" aria-busy={busy}>{group('resus')}{group('emergency')}</div>
-    <div className="bottom-grid"><section className="summary-panel visits-panel"><h2><UsersRound/>จำนวนผู้ป่วย Resus / Emer</h2><MonthlyChart points={snapshot?.monthly} start={snapshot?.start ?? start} end={snapshot?.end ?? end}/></section>
-    <section className="summary-panel disposition-panel"><h2><ChartPie className="pie-icon"/>ผลลัพธ์การรักษา Resus+Emer</h2><div className="disposition-content"><div className={`donut ${chartTotal ? '' : 'empty'}`} style={{ background: chartTotal ? `conic-gradient(${segments.join(',')}, #dce5ed ${cumulative}% 100%)` : undefined }}><div><span>รวมทั้งหมด</span><strong>{data ? new Intl.NumberFormat('th-TH').format(chartTotal) : '—'}</strong><span>ราย</span></div></div><div className="chart-legend">{outcomes.map(([label,key,color]) => <div key={key}><i style={{ background: color }}/><strong>{label}</strong><span>{number(key)} ราย</span><span>({percent(key, 'critical_total') ?? '—'}%)</span></div>)}</div></div></section>
-    <section className="summary-panel service-panel"><h2><Clock3/>service time resus+emer</h2>{[['Average time (min.)', minutes('total_avg_los_hours')], ['Waiting LAB (min.)', waitingNumber('lab_avg_minutes')], ['Waiting X-ray (min.)', waitingNumber('xray_avg_minutes')]].map(([label,value], i) => <div className="service-row" key={label}><ValueBox large>{value}</ValueBox><div>{label}{i > 0 && <span>{i === 1 ? 'Order → Report' : 'Order → Examined'}</span>}</div></div>)}</section></div>
+    <div className="session-toolbar"><div className="session-controls">{connection ? <><span className="connected-dot"/><span>เชื่อมต่อ BMS แล้ว</span><button onClick={disconnect}><LogOut size={14}/>ออกจากระบบ</button></> : <form onSubmit={e => { e.preventDefault(); void connect(sessionId); }}><label htmlFor="session">BMS Session</label><input id="session" type="password" value={sessionId} onChange={e => setSessionId(e.target.value)} placeholder="กรอกรหัส Session" required autoComplete="off" maxLength={128} disabled={busy}/><button disabled={busy}>{busy ? 'กำลังเชื่อมต่อ…' : 'เชื่อมต่อ'}</button></form>}</div><span className="er-total-summary" aria-live="polite" aria-busy={sections.summary.loading}>จำนวนผู้ป่วย ER ทุกประเภท = <strong>{number('total_er')}</strong> ราย</span></div>
+    <div className="report-toolbar"><p>{range ? `ข้อมูล ${formatThaiDate(range.start)} – ${formatThaiDate(range.end)} · เวร${({ night: 'ดึก', morning: 'เช้า', afternoon: 'บ่าย', '': 'ทั้งหมด' })[range.filters.shift ?? '']} · ${range.filters.erOnly ? 'เฉพาะ ER' : 'ทุกแผนก'}` : 'เลือกช่วงวันที่และเชื่อมต่อเพื่อแสดงข้อมูล'}{busy && ' · กำลังโหลดบางส่วน…'}</p><button type="button" onClick={() => window.print()} disabled={busy || !Object.values(sections).some(section => section.data !== null)}><Printer size={17}/>พิมพ์ / บันทึก PDF</button></div>
+    {error && <div className="error-banner" role="alert">{error}</div>}
+    <SectionNotice state={sections.summary} label="ตัวชี้วัดและผลลัพธ์"/>
+    <SectionNotice state={sections.deaths} label="Death"/>
+    <div className="care-grid" aria-busy={sections.summary.loading}>{group('resus')}{group('emergency')}</div>
+    <div className="bottom-grid"><section className="summary-panel visits-panel"><h2><UsersRound/>จำนวนผู้ป่วย Resus / Emer</h2><SectionNotice state={sections.monthly} label="กราฟรายเดือน"/><MonthlyChart points={sections.monthly.data ?? undefined} start={range?.start ?? start} end={range?.end ?? end}/></section>
+    <section className="summary-panel disposition-panel"><h2><ChartPie className="pie-icon"/>ผลลัพธ์การรักษา Resus+Emer</h2><div className="disposition-content"><div className={`donut ${chartTotal ? '' : 'empty'}`} style={{ background: chartTotal ? `conic-gradient(${segments.join(',')}, #dce5ed ${cumulative}% 100%)` : undefined }}><div><span>รวมทั้งหมด</span><strong>{hasSummary ? new Intl.NumberFormat('th-TH').format(chartTotal) : '—'}</strong><span>ราย</span></div></div><div className="chart-legend">{outcomes.map(([label,key,color]) => <div key={key}><i style={{ background: color }}/><strong>{label}</strong><span>{number(key)} ราย</span><span>({percent(key, 'critical_total') ?? '—'}%)</span></div>)}</div></div></section>
+    <section className="summary-panel service-panel"><h2><Clock3/>service time resus+emer</h2><SectionNotice state={sections.waiting} label="เวลารอ LAB/X-ray"/>{[['Average time (min.)', minutes('total_avg_los_hours')], ['Waiting LAB (min.)', waitingNumber('lab_avg_minutes')], ['Waiting X-ray (min.)', waitingNumber('xray_avg_minutes')]].map(([label,value], i) => <div className="service-row" key={label}><ValueBox large>{value}</ValueBox><div>{label}{i > 0 && <span>{i === 1 ? 'Order → Report' : 'Order → Examined'}</span>}</div></div>)}</section></div>
     <p className="footnote">ช่อง ≤4 ชม. นับช่วง 121–240 นาที · ช่อง &gt;4 ชม. รวมรายการที่คำนวณเวลาไม่ได้ · LAB เฉลี่ยต่อ visit ที่มี LAB (Order → Report ไม่เกิน 3 ชม.) · X-ray เฉลี่ยต่อ visit ที่มี X-ray (Order → Examined) · เฉพาะ Resus+Emer ที่มีเวลาครบและไม่ติดลบ</p>
+    <p className="footnote">Death: dch=4, death_place='1', HN และวันเสียชีวิตตรงกับวัน visit · รายที่ข้ามวันหรือมีหลาย Death visit ในวันเดียวกันยังยืนยันไม่ได้และไม่นับ · สีเทาในกราฟคือผลลัพธ์ที่ยังไม่อยู่ใน 4 กลุ่มหรือ Death ที่ยังยืนยันไม่ได้</p>
   </main>;
 }

@@ -10,6 +10,8 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+playwright-report/
+test-results/
 vendor/
 .phpunit.cache/
 

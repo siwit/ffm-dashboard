@@ -9,3 +9,54 @@
 .monthly-line-chart{padding:12px 0 0}.line-legend{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;font-size:12px;color:#314b67}.line-legend>span{display:flex;gap:6px;align-items:center}.line-legend i{width:18px;height:3px;border-radius:2px}.monthly-line-chart svg{display:block;width:100%;max-height:270px}.monthly-line-chart text{font-family:Tahoma,'Leelawadee UI',Arial,sans-serif;font-size:12px;fill:#57708c}.chart-legend{gap:18px}.value-box{font-size:clamp(14px,1.1vw,22px);padding:0 3px}.group-totals .value-box{font-size:clamp(22px,1.8vw,36px)}
 .er-total-summary{margin-left:auto;font-size:clamp(18px,1.5vw,28px);font-weight:600;line-height:1.4;color:#123d70}.er-total-summary strong{font-size:1.25em;font-weight:700;font-variant-numeric:tabular-nums}@media(max-width:600px){.er-total-summary{width:100%;margin:8px 0 0;font-size:18px;text-align:right}}
 .hospital-brand>div{min-width:0}.hospital-brand strong{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.session-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.report-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:-12px 4px 34px;color:#4c6075;font-size:13px}.report-toolbar p{margin:0}.report-toolbar button{display:flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid #b6c5d2;border-radius:7px;background:#fff;color:#123d70;white-space:nowrap}.section-notice{padding:8px 10px;border-radius:7px;background:#eef4fa;font-size:12px;line-height:1.5;margin:5px 0 12px;overflow-wrap:anywhere}.section-error{background:#fff0ed;border:1px solid #edc2b9;color:#8a3326}.section-error p{margin:5px 0;white-space:pre-wrap}.section-error small{display:block}.care-grid+.bottom-grid{margin-top:24px}@media(max-width:600px){.report-toolbar{align-items:flex-start;flex-direction:column}}
+@media print{
+ @page{size:A4 landscape;margin:9mm}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ body{background:#fff;color:#111}
+ .dashboard{max-width:none;width:100%;padding:0}
+ .dashboard-header{grid-template-columns:29% 71%;min-height:0;margin-bottom:5mm}
+ .hospital-brand{border-right:2px solid #111;margin-right:5mm;padding-right:4mm;justify-content:center}
+ .hospital-brand strong{font-size:17px}
+ .dashboard-title{max-width:640px;width:100%}
+ .filters,.session-controls,.report-toolbar button,dialog{display:none!important}
+ .session-toolbar{margin:0 0 3mm;min-height:0}
+ .er-total-summary{font-size:17px;margin:0}
+ .report-toolbar{display:block;font-size:10px;margin:0 0 8mm}
+ .care-grid{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+ .care-group{border-width:2px;border-radius:16px;padding:17px 8px 5px;break-inside:avoid}
+ .group-ribbon{width:160px;height:36px;top:-19px;left:7px}
+ .emergency .group-ribbon{width:150px;height:37px}
+ .group-content{grid-template-columns:1.85fr 1fr;gap:6px}
+ .indicator-panel,.outcome-panel{padding:4px;border-width:1px}
+ .group-content h2{font-size:12px;height:25px;gap:3px;margin-bottom:5px}
+ .group-content h2 svg{width:21px;height:21px}
+ .indicator-body{grid-template-columns:24% 1fr;gap:7px}
+ .group-totals label{font-size:17px;gap:3px}
+ .table-labels,.measure-row,.outcome-panel .table-labels,.outcome-panel .measure-row{grid-template-columns:28px 30px 1fr;gap:4px}
+ .table-labels{font-size:10px;height:20px}
+ .measure-row{font-size:10px;margin-top:5px}
+ .measure-row small{font-size:7px}
+ .value-box{height:25px;border-width:1px;font-size:11px;padding:0 1px;border-radius:4px}
+ .group-totals .value-box.large{height:44px;font-size:20px}
+ .average{font-size:10px;gap:5px;white-space:normal;margin-top:5px}
+ .average>svg{width:25px;height:25px}
+ .average>.value-box{width:53px;height:27px}
+ .bottom-grid{display:grid;grid-template-columns:1fr .63fr .47fr;gap:4mm;margin-top:5mm}
+ .visits-panel{grid-column:auto}
+ .summary-panel{min-height:0;border-width:1px;border-radius:15px;padding:8px;break-inside:avoid}
+ .summary-panel h2,.service-panel h2{font-size:12px;gap:4px}
+ .summary-panel h2 svg{width:21px;height:21px}
+ .line-legend{font-size:8px;gap:9px}
+ .monthly-line-chart{padding-top:7px}
+ .disposition-content{height:auto;min-height:130px;gap:8px}
+ .chart-legend{font-size:9px;gap:12px}
+ .chart-legend>div{gap:4px}
+ .chart-legend i{width:10px;height:10px}
+ .donut>div{font-size:11px}
+ .service-row{font-size:11px;gap:9px;margin-top:8px}
+ .service-row .value-box.large{height:40px;font-size:20px}
+ .footnote{font-size:7px;margin-top:5px}
+ .section-notice{font-size:9px;padding:5px;margin-bottom:5px;break-inside:avoid}
+}
+@media print{.dashboard-title{max-width:500px}.monthly-line-chart svg{max-height:130px}}
